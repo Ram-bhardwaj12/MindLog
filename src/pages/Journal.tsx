@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   BookOpen,
   Settings,
@@ -52,6 +52,15 @@ const SITE_FONT_CSS: Record<string, string> = {
   body: "'Work Sans', sans-serif"
 }
 
+function htmlToPlainText(html: string): string {
+  if (!html) return ''
+  if (typeof DOMParser !== 'undefined') {
+    const doc = new DOMParser().parseFromString(html, 'text/html')
+    return doc.body.textContent || ''
+  }
+  return html.replace(/<[^>]+>/g, ' ')
+}
+
 export default function Journal() {
   const { user, signOut } = useAuth()
 
@@ -62,6 +71,7 @@ export default function Journal() {
 
   const [query, setQuery] = useState('')
   const [isSearchFocused, setIsSearchFocused] = useState(false)
+  const searchInputRef = useRef<HTMLInputElement>(null)
   const [viewMode, setViewMode] = useState<ViewMode>('timeline')
   const [selectedDateFilter, setSelectedDateFilter] = useState<string | null>(null) // YYYY-MM-DD
   const [editorEntry, setEditorEntry] = useState<JournalEntry | null | undefined>(undefined)
@@ -144,12 +154,62 @@ export default function Journal() {
     `
   }, [siteFontSize])
 
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return
+      const target = e.target as HTMLElement | null
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return
+      }
+      if (editorEntry !== undefined) return
+      e.preventDefault()
+      searchInputRef.current?.focus()
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [editorEntry])
+
   const activeEntries = useMemo(() => entries.filter((e) => !e.deletedAt), [entries])
   const deletedEntries = useMemo(() => entries.filter((e) => Boolean(e.deletedAt)), [entries])
   const bookmarkedEntries = useMemo(() => activeEntries.filter((e) => e.bookmarked), [activeEntries])
 
+  const plainBodyById = useMemo(() => {
+    const map = new Map<string, string>()
+    entries.forEach((e) => {
+      map.set(e.id, htmlToPlainText(e.bodyHtml).toLowerCase())
+    })
+    return map
+  }, [entries])
+
+  const matchesQuery = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    if (!q) return () => true
+    return (e: JournalEntry) => {
+      if (e.title.toLowerCase().includes(q)) return true
+      if ((plainBodyById.get(e.id) || '').includes(q)) return true
+      if (e.mood && e.mood.toLowerCase().includes(q)) return true
+      return false
+    }
+  }, [query, plainBodyById])
+
+  const searchFilteredActiveEntries = useMemo(() => {
+    return activeEntries.filter(matchesQuery)
+  }, [activeEntries, matchesQuery])
+
+  const filteredDeletedEntries = useMemo(() => {
+    return deletedEntries.filter(matchesQuery)
+  }, [deletedEntries, matchesQuery])
+
   const filtered = useMemo(() => {
-    let result = [...activeEntries].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+    let result = [...searchFilteredActiveEntries].sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    )
 
     if (selectedDateFilter) {
       result = result.filter((e) => {
@@ -161,13 +221,8 @@ export default function Journal() {
       })
     }
 
-    if (query.trim()) {
-      const q = query.toLowerCase()
-      result = result.filter((e) => e.title.toLowerCase().includes(q) || e.bodyHtml.toLowerCase().includes(q))
-    }
-
     return result
-  }, [activeEntries, query, selectedDateFilter])
+  }, [searchFilteredActiveEntries, selectedDateFilter])
 
   const groupedGridEntries = useMemo(() => {
     const map = new Map<string, JournalEntry[]>()
@@ -289,24 +344,37 @@ export default function Journal() {
             <div className="relative w-32 xs:w-36 sm:w-64 focus-within:w-48 xs:focus-within:w-56 sm:focus-within:w-64 transition-all duration-300 ease-out">
               <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500 pointer-events-none" />
               <input
+                ref={searchInputRef}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 onFocus={() => setIsSearchFocused(true)}
                 onBlur={() => setIsSearchFocused(false)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    if (query) {
+                      setQuery('')
+                    } else {
+                      searchInputRef.current?.blur()
+                    }
+                  }
+                }}
                 placeholder={isSearchFocused || query ? "Search notes..." : "Search"}
+                aria-label="Search journal entries"
                 className={`w-full rounded-2xl border border-slate-300 bg-white pl-8 py-1.5 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-[#007AFF] focus:ring-2 focus:ring-blue-500/20 font-semibold shadow-2xs ${
                   query ? 'pr-8' : 'pr-3 sm:pr-8'
                 }`}
               />
               {query ? (
                 <button
+                  type="button"
                   onClick={() => setQuery('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-900 cursor-pointer p-0.5"
+                  aria-label="Clear search"
+                  className="absolute inset-y-0 right-0 z-10 flex items-center pr-2.5 pl-2 text-slate-500 hover:text-slate-900 cursor-pointer !transform-none active:!scale-100"
                 >
-                  <X className="w-3.5 h-3.5" />
+                  <X className="w-3.5 h-3.5 pointer-events-none" />
                 </button>
               ) : (
-                <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-extrabold text-slate-500 bg-slate-100 rounded px-1 hidden sm:inline">
+                <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-extrabold text-slate-500 bg-slate-100 rounded px-1 hidden sm:inline">
                   /
                 </span>
               )}
@@ -665,7 +733,8 @@ export default function Journal() {
           </div>
         ) : viewMode === 'trash' ? (
           <TrashView
-            deletedEntries={deletedEntries}
+            deletedEntries={filteredDeletedEntries}
+            isFiltered={Boolean(query.trim())}
             onRestoreEntry={handleRestoreEntry}
             onPermanentDelete={handlePermanentDelete}
             onEmptyTrash={handleEmptyTrash}
@@ -673,7 +742,7 @@ export default function Journal() {
           />
         ) : viewMode === 'calendar' ? (
           <CalendarView
-            entries={activeEntries}
+            entries={searchFilteredActiveEntries}
             selectedDate={selectedDateFilter}
             onSelectDate={setSelectedDateFilter}
             onNewEntryForDate={handleNewEntryForDate}

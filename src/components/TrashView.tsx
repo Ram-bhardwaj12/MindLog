@@ -5,6 +5,7 @@ import { FONT_FAMILY_MAP } from './EntryEditor'
 
 interface TrashViewProps {
   deletedEntries: JournalEntry[]
+  isFiltered?: boolean
   onRestoreEntry: (id: string) => void
   onPermanentDelete: (id: string) => void
   onEmptyTrash: () => void
@@ -19,6 +20,7 @@ function stripHtml(html: string) {
 
 export function TrashView({
   deletedEntries,
+  isFiltered = false,
   onRestoreEntry,
   onPermanentDelete,
   onEmptyTrash,
@@ -74,16 +76,22 @@ export function TrashView({
           <div className="flex h-20 w-20 items-center justify-center rounded-3xl bg-blue-50/80 text-[#007AFF] mb-4 ring-8 ring-blue-50/40">
             <Trash2 className="w-10 h-10 stroke-[2] text-[#007AFF]" />
           </div>
-          <h3 className="font-black text-xl sm:text-2xl text-slate-900 tracking-tight">Recycle Bin is Empty</h3>
+          <h3 className="font-black text-xl sm:text-2xl text-slate-900 tracking-tight">
+            {isFiltered ? 'No matching deleted entries' : 'Recycle Bin is Empty'}
+          </h3>
           <p className="mt-2 text-xs sm:text-sm font-semibold text-slate-600 max-w-md leading-relaxed">
-            No deleted pages here. Entries you delete will be safely kept here so you can restore them anytime!
+            {isFiltered
+              ? 'Try adjusting your search query to find what you are looking for.'
+              : 'No deleted pages here. Entries you delete will be safely kept here so you can restore them anytime!'}
           </p>
-          <button
-            onClick={onNewEntry}
-            className="mt-6 rounded-2xl bg-[#007AFF] px-6 py-3 text-xs sm:text-sm font-black text-white transition hover:bg-blue-600 active:scale-95 shadow-md shadow-blue-500/20 cursor-pointer"
-          >
-            + Create New Entry
-          </button>
+          {!isFiltered && (
+            <button
+              onClick={onNewEntry}
+              className="mt-6 rounded-2xl bg-[#007AFF] px-6 py-3 text-xs sm:text-sm font-black text-white transition hover:bg-blue-600 active:scale-95 shadow-md shadow-blue-500/20 cursor-pointer"
+            >
+              + Create New Entry
+            </button>
+          )}
         </div>
       ) : (
         <div className="space-y-4">
